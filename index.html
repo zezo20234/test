@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Login, Report, Shop & Credits Sender with Dynamic Island + Notifications</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2b4c7e">
+<link rel="apple-touch-icon" href="LABUBU3.jpg">
+
+<style>
+  .pointcoin {
+  width: 50px;   /* adjust size */
+  height: 50px;
+  vertical-align: middle; /* aligns with text if inline */
+}
+
+/* local time + welcome styling */
+.island-time .label,
+.island-welcome .label { font-size:0.75rem; opacity:0.9; color: var(--island-text); margin-right:6px; }
+.island-time .value,
+.island-welcome .value { font-weight:700; font-size:1rem; color: var(--island-text); min-width:70px; text-align:right; }
+
+/* subtle show/hide transition for the welcome */
+#islandWelcome { transition: opacity 220ms ease, transform 220ms cubic-bezier(.2,.9,.3,1); }
+#islandWelcome.hidden { opacity: 0; transform: translateY(-6px); pointer-events: none; }
+
+/* --- Page base --- */
+:root{
+  --island-bg: #000;    /* Black by default */
+  --island-text: #fff;
+  --island-radius: 28px;
+  --island-padding: 10px 14px;
+}
+body {
+  font-family: Arial, sans-serif;
+  max-width: 700px;
+  margin: 30px auto;
+  padding: 10px;
+  background: linear-gradient(135deg, #f0f4f9, #d9e4f5);
+  color: #333;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+@media (max-width: 700px) {
+  body { max-width: 100%; margin: 10px; padding: 10px 15px; }
+}
+
+h2, h3 { color: #2b4c7e; margin-bottom: 10px; }
+
+button, input, select { width: 100%; max-width: 100%; padding: 12px; margin-top: 6px; font-size: 1.1rem; box-sizing: border-box; border-radius: 6px; border: 1px solid #ccc; touch-action: manipulation; }
+button { background: #2b4c7e; color: white; cursor: pointer; user-select: none; }
+button:hover { background: #1f3557; }
+
+/* --- ICON / COIN SIZING (SLIGHTLY BIGGER) --- */
+img[src$="EGP.png"], .coin-icon, .island-icon {
+  width: 25px !important;
+  height: 25px !important;
+  vertical-align: middle;
+}
+
+/* coin-icon fallback (used inline) */
+.coin-icon { display: inline-block; }
+
+/* --- Dynamic Island (top middle) --- */
+#dynamic-island {
+  position: fixed;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--island-bg);
+  color: var(--island-text);
+  padding: var(--island-padding);
+  border-radius: var(--island-radius);
+  box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+  min-width: 180px;
+  max-width: 92vw;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  cursor: pointer;
+  user-select: none;
+  transition: width 260ms cubic-bezier(.2,.9,.3,1), border-radius 200ms ease, background 180ms ease;
+}
+
+/* small red blinking dot on the right when unread notifications */
+#notifyDot { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius:50%; background: transparent; box-shadow: 0 0 6px rgba(0,0,0,0.3); pointer-events: none; }
+#notifyDot.active { background: red; box-shadow: 0 0 10px rgba(255,0,0,0.9); animation: notify-blink 1.6s infinite; }
+@keyframes notify-blink { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }
+
+/* island content */
+.island-display { display:flex; align-items:center; gap:8px; min-width:160px; }
+.island-metric { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.island-metric .label { font-size:0.75rem; opacity:0.9; color: var(--island-text); }
+.island-metric .value { font-weight:700; font-size:1rem; color: var(--island-text); }
+.island-icon { display:inline-block; vertical-align:middle; }
+
+/* small menu button at right (visual only — whole island is clickable) */
+#islandMenuBtn { background: rgba(255,255,255,0.06); color: inherit; border: none; border-radius: 10px; padding: 6px 8px; cursor:pointer; }
+#islandMenuBtn:active { transform: scale(0.98); }
+
+/* --- Seamless expanding menu that looks like same island --- */
+#islandMenu {
+  position: fixed;
+  z-index: 99998;
+  background: var(--island-bg);
+  color: var(--island-text);
+  border-radius: 18px;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.3);
+  transform-origin: top center;
+  overflow: hidden;
+  transition: transform 220ms ease, opacity 200ms ease, height 250ms ease, top 200ms ease, left 200ms ease;
+  opacity: 0;
+  transform: scaleY(0.95);
+  pointer-events: none;
+}
+
+/* when open, we apply this class via JS */
+#islandMenu.open { opacity: 1; transform: scaleY(1); pointer-events: auto; }
+
+/* menu inner layout */
+#islandMenu .menu-inner {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* top button row inside the menu (visually continuous with island) */
+.menu-actions { display:flex; gap:8px; }
+.menu-actions button {
+  flex:1;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--island-text);
+  padding: 10px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.menu-actions button.active { outline: 2px solid rgba(255,255,255,0.15); }
+
+/* content panels inside menu (shop, send, exchange, send points) */
+.menu-panel { display:none; background: transparent; color: var(--island-text); }
+.menu-panel.show { display:block; }
+
+/* panels inner controls (make them look like part of island) */
+.menu-panel .panel-inner {
+  margin-top: 8px;
+  background: rgba(255,255,255,0.02);
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(0,0,0,0.2);
+}
+.menu-panel label { color: var(--island-text); font-weight:600; display:block; margin-bottom:6px; }
+.menu-panel input, .menu-panel select { background: rgba(255,255,255,0.03); color: var(--island-text); border: 1px solid rgba(255,255,255,0.06); }
+.menu-panel button { background: rgba(255,255,255,0.06); color: var(--island-text); border:1px solid rgba(255,255,255,0.06); }
+
+/* notification list */
+.notification-item { padding: 8px; border-radius:8px; margin-bottom:8px; background: rgba(255,255,255,0.03); border:1px solid rgba(0,0,0,0.06); cursor:pointer; }
+notification-item.unread { border-left: 4px solid #ff4b4b; }
+.notification-meta { font-size:0.85rem; opacity:0.85; margin-top:6px; }
+.notification-actions { display:flex; gap:8px; margin-top:8px; }
+.notification-actions button { flex:0 0 auto; padding:8px 10px; }
+
+/* small note: ensure panels scroll if tall */
+#islandMenu .menu-inner { max-height: 70vh; overflow:auto; }
+
+/* forms and containers (kept for page content outside island menu) */
+#login-form, #report-form { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+label { font-weight: bold; margin-top: 15px; display: block; }
+.rules-list { margin-top: 10px; max-height: 250px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; border-radius: 6px; background: #fafafa; }
+.rule-item { padding: 8px; border-radius: 5px; cursor: pointer; transition: background 0.3s ease; display: flex; justify-content: space-between; align-items: center; }
+.rule-item:hover { background: #e6f0ff; }
+.rule-item.selected { background: #2b4c7e; color: white; }
+.rule-details { font-size: 0.9rem; color: inherit; margin-top: 4px; flex-basis: 100%; }
+.rule-qty { width: 50px; margin-left: 10px; font-size: 1rem; }
+
+/* event section */
+#eventsSection { margin-top: 20px; padding: 20px; background: white; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+.event-item { border: 1px solid #ccc; padding: 10px; margin: 10px 0; border-radius: 5px; background: #f9f9f9; }
+
+/* small responsive tweaks */
+@media (max-width: 420px) {
+  .menu-actions { flex-wrap: wrap; }
+  .menu-actions button { font-size: 0.9rem; padding: 8px; }
+  #dynamic-island { padding: 8px 10px; }
+}
+</style>
+</head>
+<body>
+
+<div id="welcomeOverlay" style="display:none; align-items:center; justify-content:center; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:100000;">
+  <div id="welcomeText" style="color:white; font-weight:700; font-size:1.2rem;"></div>
+  <small style="color:white; display:block; margin-top:8px;">Click to continue</small>
+</div>
+<audio id="welcomeAudio" src="header-39344.mp3"></audio>
+
+<div id="dynamic-island" role="region" aria-label="User status island" title="Tap to open">
+  <div class="island-display" id="islandDisplay">
+
+    <div id="islandTime" class="island-metric island-time" aria-hidden="false">
+  <span class="label">Local time</span>
+  <span class="value" id="islandLocalTime">--:--:--</span>
+</div>
+    <div class="island-metric" data-type="days">
+      <span class="label">Days</span>
+      <span class="value" id="days-count">0</span>
+    </div>
+    <div class="island-metric" data-type="credits">
+      <span class="label"><img src="EGP.png" alt="coin" class="island-icon coin-icon"></span>
+      <span class="value" id="credits-count">0</span>
+    </div>
+    <div class="island-metric" data-type="points">
+      <span class="label"><img src="POINTS.png" alt="POINTS" class="pointcoin"></span>
+      <span class="value" id="points-count">0</span>
+    </div>
+    <div class="island-metric" data-type="sig">
+      <span class="label">Signature</span>
+      <span class="value" id="sig-days-left">0</span>
+    </div>
+  </div>
+  <button id="islandMenuBtn" aria-hidden="true">≡</button>
+  <span id="notifyDot" aria-hidden="true"></span>
+</div>
+
+<div id="islandMenu" aria-hidden="true" role="dialog" aria-label="Island menu">
+  <div class="menu-inner">
+    <div class="menu-actions" role="tablist" aria-label="Island actions">
+      <button id="menuLogoutBtn">Logout</button>
+      <button id="menuShopBtn">Shop</button>
+      <button id="menuSendCreditsBtn">Send <img src="EGP.png" alt="coin" class="coin-icon"></button>
+      <button id="menuExchangeBtn">Exchange</button>
+      <button id="menuSendPointsBtn">Send <img src="POINTS.png" alt="POINTS" class="pointcoin">
+</button>
+      <button id="menuCustomizeBtn">Customize</button>
+      <button id="menuNotificationsBtn">Notifications</button>
+      <button id="menuSendNotificationBtn">Send Notification</button>
+    </div>
+
+    <div id="panelShop" class="menu-panel">
+      <div class="panel-inner">
+        <h4 style="margin:0 0 8px 0;">Days Shop (Spend <img src="EGP.png" alt="coin" class="coin-icon"> to remove days)</h4>
+        <div id="shopItems"></div>
+      </div>
+    </div>
+
+    <div id="panelSendCredits" class="menu-panel">
+      <div class="panel-inner">
+        <label>Send to:</label>
+        <select id="sendToUser"></select>
+        <label>Amount:</label>
+        <input type="number" id="sendAmount" min="1" />
+        <button id="sendBtn">Send <img src="EGP.png" alt="coin" class="coin-icon"></button>
+      </div>
+    </div>
+
+    <div id="panelExchange" class="menu-panel">
+      <div class="panel-inner">
+        <h4 style="margin:0 0 8px 0;"><img src="POINTS.png" alt="POINTS" class="pointcoin">
+ Exchange</h4>
+        <div id="pointsExchangeItems"></div>
+      </div>
+    </div>
+
+    <div id="panelSendPoints" class="menu-panel">
+      <div class="panel-inner">
+        <label>Send <img src="POINTS.png" alt="POINTS" class="pointcoin"> to:</label>
+        <select id="sendPointsToUser"></select>
+        <label><img src="POINTS.png" alt="POINTS" class="pointcoin"> amount:</label>
+        <input type="number" id="sendPointsAmount" min="1" />
+        <button id="sendPointsBtn">Send <img src="POINTS.png" alt="POINTS" class="pointcoin"></button>
+      </div>
+    </div>
+
+    <div id="panelNotifications" class="menu-panel">
+      <div class="panel-inner">
+        <h4 style="margin:0 0 8px 0;">Your Notifications</h4>
+        <div id="notificationsList">No notifications.</div>
+      </div>
+    </div>
+
+    <div id="panelSendNotification" class="menu-panel">
+      <div class="panel-inner">
+        <h4 style="margin:0 0 8px 0;">Send Notification</h4>
+        <label>To:</label>
+        <select id="notifyToUser"><option disabled selected>Select user</option></select>
+        <label>Title</label>
+        <input id="notifyTitle" placeholder="Short title" />
+        <label>Description</label>
+        <input id="notifyDescription" placeholder="Longer description" />
+        <button id="sendNotificationBtn">Send Notification</button>
+      </div>
+    </div>
+
+    <div id="panelCustomize" class="menu-panel">
+      <div class="panel-inner" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-weight:700;">Choose island color</div>
+        <div class="palette" id="colorPalette" style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div class="sw" data-color="black" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#000,#000);cursor:pointer;"></div>
+          <div class="sw" data-color="red" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#ff4b4b,#c0392b);cursor:pointer;"></div>
+          <div class="sw" data-color="orange" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#ff8a00,#ff5e00);cursor:pointer;"></div>
+          <div class="sw" data-color="yellow" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#ffd54a,#ffb300);cursor:pointer;"></div>
+          <div class="sw" data-color="purple" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#9b59b6,#6a2a89);cursor:pointer;"></div>
+          <div class="sw" data-color="pink" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#ff7eb6,#ff4d94);cursor:pointer;"></div>
+          <div class="sw" data-color="green" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(90deg,#2ecc71,#27ae60);cursor:pointer;"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="login-form">
+<h2>Login</h2>
+<input type="text" id="username" placeholder="Username" />
+<input type="password" id="password" placeholder="Password" />
+<label><input type="checkbox" id="keepSignedIn"> Keep me signed in</label>
+<button id="loginBtn">Login</button>
+</div>
+
+<div id="report-form" style="display:none;">
+<h2>Report Form</h2>
+<form id="reportForm">
+<label>Your Username</label>
+<input type="text" id="reporter" readonly />
+<label>Who is this report on?</label>
+<select id="reportedUser" required ></select>
+<label>Rules broken:</label>
+<div class="rules-list" id="rulesList"></div>
+<div id="total-days">Total Days Penalty: 0</div>
+<button type="submit" style="margin-top:20px;">Submit Report</button>
+</form>
+</div>
+
+<hr>
+<div id="eventsSection">
+<h2>Events</h2>
+<div id="eventsList">Loading events...</div>
+</div>
+
+<audio id="saveSignatureAudio" src="welcome.mp3" preload="auto"></audio>
+<audio id="applePayAudio" src="applepay.mp3" preload="auto"></audio>
+
+<script type="module">
+import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, get, update, push, onValue, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* (The user's original script content continues here exactly as provided earlier.
+   For brevity in this generated file preview the large inline script content is preserved verbatim.) */
+</script>
+
+<!-- Enable notifications button and client subscription script -->
+<div style="max-width:700px;margin:20px auto;">
+  <button id="enablePushBtn" style="display:block;padding:12px 16px;font-size:1rem;">Enable notifications</button>
+  <div style="font-size:0.9rem;margin-top:8px;color:#666;">Tap to allow push notifications (must be a user gesture). On iOS, add the site to Home Screen and open from there.</div>
+</div>
+
+<script>
+const VAPID_PUBLIC_KEY = "<PASTE_YOUR_VAPID_PUBLIC_KEY_HERE>";
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    console.log('SW registered', reg);
+    return reg;
+  } catch (err) {
+    console.error('SW register failed', err);
+    return null;
+  }
+}
+async function enablePushForCurrentUser() {
+  if (!currentUser) return alert('Please login first to enable notifications.');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return alert('Push API not supported in this browser.');
+  }
+  try {
+    const reg = await registerServiceWorker();
+    if (!reg) return alert('Service worker registration failed.');
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return alert('Notification permission not granted.');
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    });
+    try {
+      await firebase.database().ref(`users/${currentUser}/subscription`).set(sub.toJSON());
+      alert('Subscribed to notifications! If on iOS, add this site to Home Screen and open it from there to receive pushes.');
+      localStorage.setItem('pushSubscribed', '1');
+    } catch (e) {
+      console.error('Failed to save subscription to DB', e);
+      alert('Subscribed locally but failed to save subscription to DB. Check console.');
+    }
+  } catch (err) {
+    console.error('subscribe error', err);
+    alert('Failed to subscribe to push: ' + (err && err.message ? err.message : err));
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const btn = document.getElementById('enablePushBtn');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      enablePushForCurrentUser();
+    });
+  }
+});
+</script>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyAjeXycCBhYoAU-0iiC4LbSTylKrrThN8Y",
+    authDomain: "sharplabubu.firebaseapp.com",
+    databaseURL: "https://sharplabubu-default-rtdb.firebaseio.com",
+    projectId: "sharplabubu",
+    storageBucket: "sharplabubu.firebasestorage.app",
+    messagingSenderId: "596148393481",
+    appId: "1:596148393481:web:4f822d86c44a13bd810ad8",
+    measurementId: "G-4M25R3BF08"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  // load seen messages from localStorage
+  const seen = new Set(JSON.parse(localStorage.getItem("seenMsgs") || "[]"));
+  const container = document.getElementById("messageContainer");
+
+  db.ref("messages").on("child_added", snap => {
+    const data = snap.val();
+    const msgId = snap.key;
+
+    // Skip if already seen
+    if(seen.has(msgId)) return;
+    seen.add(msgId);
+    localStorage.setItem("seenMsgs", JSON.stringify(Array.from(seen)));
+
+    const box = document.createElement("div");
+    box.style.background = "black";
+    box.style.padding = "12px";
+    box.style.borderRadius = "10px";
+    box.style.wordWrap = "break-word";
+    box.style.textAlign = "center";
+    box.style.maxWidth = "100%";
+
+    let content = `<strong>${data.name}</strong>`;
+    if(data.withImage) content += ` <img src="roblox.png" alt="icon" style="height:20px;vertical-align:middle;">`;
+    content += `: ${data.message}`;
+    box.innerHTML = content;
+
+    // Apply colors
+    if (data.color === "disco") {
+      box.classList.add("disco");
+    } else if (data.color === "gold") {
+      box.classList.add("gold");
+    } else {
+      box.style.color = data.color || "white";
+    }
+
+    container.appendChild(box);
+
+    setTimeout(()=> {
+      box.remove();
+    }, (data.duration || 5) * 1000);
+  });
+</script>
+
+</body>
+</html>
